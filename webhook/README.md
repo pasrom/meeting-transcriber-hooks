@@ -35,14 +35,17 @@ Sends a finished meeting to a web address of yours, as an HTTP POST with JSON.
 - `recording` is `{"app_name": "...", "mode": "..."}` for `recording.finished`, and null
   otherwise.
 - `notes` and `transcript` are null until you switch them on. Then they are
-  `{"text": "..."}` for `notes.finished`, **with everything that was written down**. The
-  text is null when there is none or the app made no copy for the hook.
+  `{"text": "..."}` for `notes.finished`, **with everything that was written down**. Only
+  the last line feed is left out, and the ASCII control characters below U+0020 other than
+  tab, line feed and carriage return. The text is null when there is no file or the app
+  made no copy for the hook, and an empty string when the file is empty.
 - **The notes hold the full transcript** unless **Include full transcript** is off in the
   app, under **Settings → Meeting Notes**. `notes = yes` then sends it even with
   `transcript = no`.
 - Audio is never sent. The list of participants and the places of files on your Mac are
-  never sent as fields of their own. **But the texts of notes and transcript are sent as
-  they are, and they usually hold names** and whatever else was said or written.
+  never sent as fields of their own. **But nothing is taken out of the texts of notes and
+  transcript to protect anybody: they usually hold names** and whatever else was said or
+  written.
 
 Headers: `Content-Type: application/json`, `Idempotency-Key` with the `event_id`, and
 `Authorization: Bearer <secret>` if you set a secret.
