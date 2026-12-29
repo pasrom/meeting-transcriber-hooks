@@ -106,6 +106,10 @@ Everything after the first `=` is the value: no quotes, and no comment behind it
 file has to be yours and closed to others (`chmod 600`), and a name the hook does not
 know is an error.
 
+The hooks look at the owner and the mode only. Access rules of a folder, such as an access
+control list or those of a network drive, can still let others read a file with mode 600.
+So keep settings and secret files in a local folder of your own without such rules.
+
 Why a file: the app starts a hook without arguments and with a fixed environment, and
 the script itself has to stay as it is, so that you can compare and replace it. The
 file is read as text and never run.

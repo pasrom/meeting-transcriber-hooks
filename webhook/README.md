@@ -79,7 +79,7 @@ can repeat it, and the receiver can tell it from a meeting.
 |---|---|
 | `url` | Starts with `https://`. `http://` only for `localhost`, `127.0.0.1` and `[::1]` |
 | `secret_keychain` | The name of a Keychain entry that holds the secret |
-| `secret_file` | Or a file that holds it, one line, `chmod 600`. Starts with `/` or `~/` |
+| `secret_file` | Or a file that holds it, one line, `chmod 600`. Starts with `/` or `~/`. Keep it in a local folder of your own [without extra access rules](../README.md#settings) |
 | `notes` | `yes` sends the text of the notes, **with the full transcript in it** unless **Include full transcript** is off in the app. `no` if left out |
 | `transcript` | `yes` sends the text of the separate transcript. `no` if left out |
 
