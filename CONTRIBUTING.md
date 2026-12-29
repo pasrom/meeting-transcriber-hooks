@@ -43,7 +43,7 @@ If it does not allow something, do not work around it: open an issue there.
 ## Tests
 
 ```sh
-tests/run.sh              # all of them, about half a minute
+tests/run.sh              # all of them, a few minutes
 tests/run.sh obsidian     # those with "obsidian" in the name
 shellcheck -x ./*/*.sh    # brew install shellcheck
 ```
@@ -54,8 +54,9 @@ folder, and a hook gets a home folder in there.
 
 - A test is a function called `test_` and small letters, in a file called `test_*.sh`.
   The runner refuses anything else that looks like one.
-- Add a new hook to the list in `tests/test_every_hook.sh`, and to the one in
-  `tests/test_files.sh` if it writes files.
+- Add a new hook to the lists in `tests/test_every_hook.sh` and
+  `tests/test_from_the_app.sh`, and to the one in `tests/test_files.sh` if it writes
+  files.
 - Write the test first. Every test has to fail without the behaviour it covers: take the
   line out and see.
 - No real meetings, names or vaults in tests.
