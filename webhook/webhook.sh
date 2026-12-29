@@ -90,8 +90,8 @@ yes_or_no() {
     esac
 }
 
-# What was done for which event is kept as empty files, named after a checksum of the
-# event_id. The app can send the same event twice.
+# What was done for which event is kept as files, named after a checksum of the event_id
+# and empty, or with a number in them. The app can send the same event twice.
 done_file() {
     sum=$(printf '%s\n' "$event_id $1" | shasum -a 256)
     printf '%s\n' "$HOME/.local/state/meeting-transcriber-hooks/$hook/${sum%% *}"
@@ -99,9 +99,10 @@ done_file() {
 
 is_done() { [ -f "$(done_file "$1")" ]; }
 
+# remember NAME [NUMBER]
 remember() {
     file=$(done_file "$1")
-    { mkdir -p "${file%/*}" && : >"$file"; } 2>/dev/null ||
+    { mkdir -p "${file%/*}" && printf '%s' "${2:-}" >"$file"; } 2>/dev/null ||
         fail "it is done, but cannot be noted in ~/.local/state/meeting-transcriber-hooks"
 }
 

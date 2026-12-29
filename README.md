@@ -118,8 +118,8 @@ titles, file names or text from a meeting. *Run Again* uses the settings and fil
 are now, so a setting you have changed also applies to older meetings.
 
 The app can send the same event twice, so each hook remembers what it has done, as
-empty files in `~/.local/state/meeting-transcriber-hooks/<hook>/`. Only one run of a hook
-works at a time, and others wait for it.
+small files in `~/.local/state/meeting-transcriber-hooks/<hook>/`, without a title or a
+file name in them. Only one run of a hook works at a time, and others wait for it.
 
 **Removing that folder makes the hook forget every meeting, not only the last one.** If
 the app then sends an old event again, the hook does its work a second time: `webhook`
