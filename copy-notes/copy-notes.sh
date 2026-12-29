@@ -1,0 +1,248 @@
+#!/bin/sh
+# Copies the notes of a finished meeting, and by choice the transcript, into a folder.
+# Settings and installation: README.md next to this file.
+hook='copy-notes'
+
+# --- common: the same lines in every hook, compared by the tests ---
+set -eu
+umask 077
+# Only what comes with macOS, and the same everywhere.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+LC_ALL=C
+export PATH LC_ALL
+
+# Messages never hold a title, a file name or a text from a meeting.
+fail() {
+    printf '%s: %s\n' "$hook" "$1" >&2
+    exit 1
+}
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/$hook.XXXXXXXX") || fail "cannot make a temporary folder"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+cat >"$work/event.json"
+
+# A field of the event. One that is null or not there gives an empty string.
+field() {
+    if value=$(plutil -extract "$1" raw -o - "$work/event.json" 2>/dev/null); then
+        printf '%s\n' "$value"
+    fi
+}
+
+# While the contract starts with 0, a new second number can change what a field means.
+event=$(field event)
+version=$(field hook_api_version)
+[ -n "$event" ] && [ -n "$version" ] || fail "standard input holds no event of Meeting Transcriber"
+case $version in
+0.1.*) ;;
+*) fail "this hook is made for hook_api_version 0.1, and the app sends another: look for a newer hook" ;;
+esac
+event_id=$(field event_id)
+[ -n "$event_id" ] || fail "the event has no event_id"
+
+trim() {
+    text=${1#"${1%%[![:space:]]*}"}
+    printf '%s\n' "${text%"${text##*[![:space:]]}"}"
+}
+
+# private FILE NAME: refuses a file that others can read or change.
+private() {
+    [ -f "$1" ] && [ -r "$1" ] || fail "$2 is not there, or cannot be read"
+    case $(stat -Lf '%u %Lp' "$1") in
+    "$(id -u) 600" | "$(id -u) 400") ;;
+    *) fail "$2 has to be yours, and closed to others: chmod 600" ;;
+    esac
+}
+
+# For a value that makes no sense. It cannot be known what was meant as a comment.
+hint='a comment needs a line of its own'
+
+# Reads lines like "name = value" and gives each to setting(), which every hook has.
+# The file is data: nothing in it is run.
+read_settings() {
+    settings=$HOME/.config/meeting-transcriber-hooks/$hook.conf
+    private "$settings" "the settings file $settings"
+    number=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        number=$((number + 1))
+        line=$(trim "$line")
+        case $line in
+        '' | '#'*) continue ;;
+        "$(printf '\357\273\277')"*)
+            fail "the settings begin with a byte order mark: save them as UTF-8 without BOM" ;;
+        *=*) ;;
+        *) fail "line $number of the settings is not like: name = value" ;;
+        esac
+        value=$(trim "${line#*=}")
+        case $value in
+        \"*\" | \'*\') fail "line $number of the settings has quotes around the value: leave them out" ;;
+        esac
+        setting "$(trim "${line%%=*}")" "$value"
+    done <"$settings"
+}
+
+unknown_setting() { fail "line $number of the settings has a name this hook does not know"; }
+
+yes_or_no() {
+    case $1 in
+    yes | no) printf '%s\n' "$1" ;;
+    *) fail "line $number of the settings has to say yes or no ($hint)" ;;
+    esac
+}
+
+# What was done for which event is kept as empty files, named after a checksum of the
+# event_id. The app can send the same event twice.
+done_file() {
+    sum=$(printf '%s\n' "$event_id $1" | shasum -a 256)
+    printf '%s\n' "$HOME/.local/state/meeting-transcriber-hooks/$hook/${sum%% *}"
+}
+
+is_done() { [ -f "$(done_file "$1")" ]; }
+
+remember() {
+    file=$(done_file "$1")
+    { mkdir -p "${file%/*}" && : >"$file"; } 2>/dev/null ||
+        fail "it is done, but cannot be noted in ~/.local/state/meeting-transcriber-hooks"
+}
+
+# From here to its end, a run is the only one of this hook, should it have been added
+# twice. The system gives the lock back when the run ends, however it ends. Perl comes
+# with macOS and is what shasum is written in; lockf cannot do this on macOS 14.
+lock_run() {
+    command -v perl >/dev/null || fail "perl is missing, which this hook needs and macOS should have"
+    lock=$(done_file lock)
+    lock=${lock%/*}/lock
+    { mkdir -p "${lock%/*}" && : >>"$lock"; } 2>/dev/null ||
+        fail "cannot write into ~/.local/state/meeting-transcriber-hooks"
+    exec 9>>"$lock"
+    perl -e 'flock(STDIN, 2) or exit 1' <&9 2>/dev/null || fail "cannot lock $lock"
+}
+
+# copy_of NAME: the copy the app made, relative to the folder the hook starts in.
+copy_of() {
+    copy=$(field "$1.input_path")
+    [ -n "$copy" ] || fail "the app made no copy of the $1"
+    case $copy in
+    input/ | input/. | input/.. | input/*/*) fail "the copy of the $1 is not in the folder input" ;;
+    input/*) ;;
+    *) fail "the copy of the $1 is not in the folder input" ;;
+    esac
+    [ -f "$copy" ] && [ -r "$copy" ] && [ ! -L "$copy" ] || fail "the copy of the $1 is not there"
+    printf '%s\n' "$copy"
+}
+# --- end of common ---
+
+# --- files: the same lines in every hook that writes files, compared by the tests ---
+# The folder has to exist: a typing error or a disk that is not there must not end in
+# a new folder somewhere else.
+check_folder() {
+    # shellcheck disable=SC2088 # the ~ is text from the settings
+    case $folder in
+    /*) ;;
+    '~/'*) folder=$HOME/${folder#"~/"} ;;
+    *) fail "folder in the settings has to start with / or ~/ ($hint)" ;;
+    esac
+    [ -d "$folder" ] || fail "the settings name a folder that is not there ($hint)"
+}
+
+# Makes one line of a text: control characters, line separators and marks that turn
+# the direction of writing become spaces. As bytes, so it does not depend on what a
+# version of macOS counts as a control character.
+one_line() {
+    tr '\000-\037\177' ' ' |
+        sed -e "s/$(printf '\302')[$(printf '\200')-$(printf '\237')]/ /g" \
+            -e "s/$(printf '\342\200')[$(printf '\250')-$(printf '\256')]/ /g" \
+            -e "s/$(printf '\342\201')[$(printf '\246')-$(printf '\251')]/ /g" \
+            -e 's/  */ /g' -e 's/^ //' -e 's/ $//'
+}
+
+# safe_name TEXT DEFAULT: a file name without its ending. Leaves out what a file
+# system, the Finder or a link in Obsidian cannot take, and a dot or dash at the
+# start. At most 180 bytes, not cutting a character in two.
+safe_name() {
+    name=$(printf '%s\n' "$1" | tr '/\\:*?"<>|#^[]' ' ' | one_line |
+        LC_ALL=en_US.UTF-8 cut -n -b 1-180 | sed -e 's/^[-. ]*//' -e 's/[. ]*$//')
+    printf '%s\n' "${name:-$2}"
+}
+
+# discard FILE: removes the file open as 3, if it is still the one of that name.
+discard() {
+    opened=$(stat -f '%HT %d %i' <&3) || return 0
+    case $opened in
+    'Regular File '*) [ "$(stat -f '%HT %d %i' "$1")" != "$opened" ] || rm -f "$1" ;;
+    esac
+}
+
+# create FROM TO: writes a new file. "set -C" makes the shell refuse a file or a link
+# that is there, in the same step that creates it. It lets a device pass, so what was
+# opened has to be a file. Ended half way, it leaves nothing. Not [ -f /dev/fd/3 ],
+# which is wrong now and then on a busy Mac.
+create() (
+    set -C
+    exec 3>"$2" || exit 1
+    trap 'discard "$2"; exit 1' HUP INT TERM
+    case $(stat -f %HT <&3) in
+    'Regular File') if cat "$1" >&3; then exit 0; fi ;;
+    esac
+    discard "$2"
+    exit 1
+) 2>/dev/null
+
+# save FROM NAME ENDING: puts a file into the folder. What is there stays as it is,
+# and the new file gets a number. A file with the same content is this one, from a run
+# that ended before it could note that.
+save() {
+    number=1
+    target=$folder/$2.$3
+    while [ "$number" -lt 100 ]; do
+        if [ -f "$target" ] && [ ! -L "$target" ] && cmp -s "$1" "$target"; then
+            return 0
+        elif [ ! -e "$target" ] && [ ! -L "$target" ]; then
+            if create "$1" "$target"; then return 0; fi
+            # Somebody else was faster when there is a file now.
+            [ -e "$target" ] || [ -L "$target" ] ||
+                fail "cannot write into the folder: is it yours, is the disk full, or does macOS protect it (Desktop, Documents, Downloads, iCloud Drive)?"
+        fi
+        number=$((number + 1))
+        target="$folder/$2 $number.$3"
+    done
+    fail "the folder has too many files of the same name"
+}
+# --- end of files ---
+
+[ "$event" = notes.finished ] || exit 0
+
+folder=
+transcript=no
+setting() {
+    case $1 in
+    folder) folder=$2 ;;
+    transcript) transcript=$(yes_or_no "$2") ;;
+    *) unknown_setting ;;
+    esac
+}
+read_settings
+check_folder
+lock_run
+
+# The name the app gave the notes, so that notes and transcript belong together.
+path=$(field notes.path)
+name=${path##*/}
+name=$(safe_name "${name%.*}" notes)
+
+if ! is_done notes; then
+    copy=$(copy_of notes)
+    save "$copy" "$name" md
+    remember notes
+fi
+
+# No path means that the app keeps no transcript. Then there is nothing to copy.
+if [ "$transcript" = yes ] && [ -n "$(field transcript.path)" ] && ! is_done transcript; then
+    copy=$(copy_of transcript)
+    ending=${copy##*.}
+    case $ending in
+    '' | *[!A-Za-z0-9]* | ?????????*) ending=txt ;;
+    esac
+    save "$copy" "$name" "$ending"
+    remember transcript
+fi
