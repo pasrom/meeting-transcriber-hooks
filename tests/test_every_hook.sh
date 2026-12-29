@@ -1,22 +1,8 @@
 # shellcheck shell=sh
 # shellcheck disable=SC2154 # set by run.sh and lib.sh
-# What every hook has to fulfil. A new hook is added to $hooks and to setup.
+# What every hook has to fulfil. A new hook is added to $hooks, and to setup in lib.sh.
 
 hooks='copy-notes obsidian webhook'
-
-setup() {
-    program=$repo/$1/$1.sh
-    case $1 in
-    webhook) config webhook 'url = http://127.0.0.1:9/' ;;
-    *) config "$1" "folder = $dest" ;;
-    esac
-}
-
-# Nothing was written, sent or remembered.
-did_nothing() {
-    holds 0
-    [ ! -e "$user/.local" ] || die "the event was remembered"
-}
 
 test_every_hook_is_in_the_list_and_can_be_started() {
     for script in "$repo"/*/*.sh; do
