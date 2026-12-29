@@ -90,8 +90,8 @@ yes_or_no() {
     esac
 }
 
-# What was done for which event is kept as empty files, named after a checksum of the
-# event_id. The app can send the same event twice.
+# What was done for which event is kept as files, named after a checksum of the event_id
+# and empty, or with a number in them. The app can send the same event twice.
 done_file() {
     sum=$(printf '%s\n' "$event_id $1" | shasum -a 256)
     printf '%s\n' "$HOME/.local/state/meeting-transcriber-hooks/$hook/${sum%% *}"
@@ -99,9 +99,10 @@ done_file() {
 
 is_done() { [ -f "$(done_file "$1")" ]; }
 
+# remember NAME [NUMBER]
 remember() {
     file=$(done_file "$1")
-    { mkdir -p "${file%/*}" && : >"$file"; } 2>/dev/null ||
+    { mkdir -p "${file%/*}" && printf '%s' "${2:-}" >"$file"; } 2>/dev/null ||
         fail "it is done, but cannot be noted in ~/.local/state/meeting-transcriber-hooks"
 }
 
@@ -188,23 +189,34 @@ create() (
     exit 1
 ) 2>/dev/null
 
-# save FROM NAME ENDING: puts a file into the folder. What is there stays as it is,
-# and the new file gets a number. A file with the same content is this one, from a run
-# that ended before it could note that.
+# The number a file gets when its name is taken. The first has none in its name.
+suffix=1
+# target NAME ENDING: sets $target to the path with the number.
+target() {
+    target=$folder/$1.$2
+    [ "$suffix" -eq 1 ] || target="$folder/$1 $suffix.$2"
+}
+
+is_free() { [ ! -e "$target" ] && [ ! -L "$target" ]; }
+
+# is_copy_of FROM: a file with the same content is this one, from a run that ended before
+# it could note that.
+is_copy_of() { [ -f "$target" ] && [ ! -L "$target" ] && cmp -s "$1" "$target"; }
+
+# save FROM NAME ENDING: puts a file into the folder. What is there stays as it is, and
+# the new file gets the next free number, beginning with $suffix.
 save() {
-    number=1
-    target=$folder/$2.$3
-    while [ "$number" -lt 100 ]; do
-        if [ -f "$target" ] && [ ! -L "$target" ] && cmp -s "$1" "$target"; then
+    while [ "$suffix" -lt 100 ]; do
+        target "$2" "$3"
+        if is_copy_of "$1"; then
             return 0
-        elif [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        elif is_free; then
             if create "$1" "$target"; then return 0; fi
             # Somebody else was faster when there is a file now.
             [ -e "$target" ] || [ -L "$target" ] ||
                 fail "cannot write into the folder: is it yours, is the disk full, or does macOS protect it (Desktop, Documents, Downloads, iCloud Drive)?"
         fi
-        number=$((number + 1))
-        target="$folder/$2 $number.$3"
+        suffix=$((suffix + 1))
     done
     fail "the folder has too many files of the same name"
 }

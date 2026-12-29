@@ -37,7 +37,7 @@ one meeting first. The script itself must not be in those folders.
 - The files are created with mode 600, readable only for you. Access rules of the folder
   still apply: an access control list or a network drive can let others read them.
 - A file that is there is never overwritten. The new one gets a number:
-  `name 2.md`.
+  `name 2.md`. Notes and transcript get the same number, so that they stay together.
 - The app puts the full transcript into the notes unless **Include full transcript** is
   off under **Settings → Meeting Notes**. `transcript` is about the separate file.
 - If the app keeps no transcript, only the notes are copied. If it keeps one but made
