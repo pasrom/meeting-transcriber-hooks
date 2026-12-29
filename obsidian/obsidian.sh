@@ -32,6 +32,8 @@ newline='
 # hold a secret, so this comes before the first program is started: none gets any of it.
 from_app=no
 instance=
+# yes for a trial the user asked for in the app: marked as one, and not remembered.
+testing=no
 # A variable that came with the environment would go on to every program.
 unset given line value name url folder secret secret_file secret_keychain
 if [ -n "${MEETING_TRANSCRIBER_HOOK_SETTINGS_FD+set}" ]; then
@@ -119,10 +121,18 @@ read_settings() {
         fi
         case $from_app:$name in
         yes:instance) set_instance "$value" ;;
+        yes:test) testing=$(yes_or_no "$value") ;;
         *) setting "$name" "$value" ;;
         esac
     done
     [ "$from_app" = no ] || [ -n "$instance" ] || fail "the app handed over no instance"
+}
+
+# For an event this hook does nothing with. In a trial that must not look like a success.
+ignore_event() {
+    if [ "$from_app" = yes ]; then read_settings; fi
+    [ "$testing" = no ] || fail "a test needs an event this hook is made for"
+    exit 0
 }
 
 # The app can have the same hook several times. Each remembers for itself what it has done.
@@ -256,7 +266,8 @@ is_free() { [ ! -e "$target" ] && [ ! -L "$target" ]; }
 
 # is_copy_of FROM: a file with the same content is this one, from a run that ended before
 # it could note that.
-is_copy_of() { [ -f "$target" ] && [ ! -L "$target" ] && cmp -s "$1" "$target" 9>&-; }
+# Not in a trial, which has to show that the hook can write.
+is_copy_of() { [ "$testing" = no ] && [ -f "$target" ] && [ ! -L "$target" ] && cmp -s "$1" "$target" 9>&-; }
 
 # macOS can keep a hook out of a network volume without asking anybody. The hook then sees
 # the folder and can make nothing in it.
@@ -283,9 +294,13 @@ save() {
     done
     fail "the folder has too many files of the same name"
 }
-# --- end of files ---
 
-[ "$event" = notes.finished ] || exit 0
+# safe_name leaves out brackets, so no meeting can have this name.
+save_test() {
+    printf '# Meeting Transcriber test\n\nThis is a test and no meeting. You can delete this file.\n' >"$work/test.md"
+    save "$work/test.md" "Meeting Transcriber test [$(date '+%Y-%m-%d %H.%M.%S')]" md
+}
+# --- end of files ---
 
 folder=
 setting() {
@@ -294,8 +309,13 @@ setting() {
     *) unknown_setting ;;
     esac
 }
+[ "$event" = notes.finished ] || ignore_event
 read_settings
 check_folder
+if [ "$testing" = yes ]; then
+    save_test
+    exit 0
+fi
 lock_run
 if is_done notes; then exit 0; fi
 

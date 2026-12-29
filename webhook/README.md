@@ -42,6 +42,10 @@ Sends a finished meeting to a web address of yours, as an HTTP POST with JSON.
 - **The notes hold the full transcript** unless **Include full transcript** is off in the
   app, under **Settings → Meeting Notes**. `notes = yes` then sends it even with
   `transcript = no`.
+- A test started in the app, with this hook as one the app brings with it, also has
+  `"test": true`. Its title is "Test from Meeting Transcriber", `notes` and `transcript` are
+  null, and `event_id` and `job_id` are its own and start with `test-`. Everything else is as
+  the app sent it. Without a test there is no `test`.
 - Audio is never sent. The list of participants and the places of files on your Mac are
   never sent as fields of their own. **But nothing is taken out of the texts of notes and
   transcript to protect anybody: they usually hold names** and whatever else was said or
@@ -96,6 +100,10 @@ with it trusts it. For another entry, macOS asks at the first meeting, in the na
 same message as for an entry that is not there: it cannot tell the two apart.
 
 ## Delivery
+
+This is about meetings. A test started in the app is sent once, waits up to 25 seconds for
+the answer, and is not remembered. A hook the app brings with it remembers what it has sent for each
+[`instance`](../README.md#how-the-app-starts-a-built-in-hook).
 
 - An answer of 2xx means it arrived. After that the same event is not sent again.
 - No connection, no answer, 408, 425, 429 and 5xx: up to eight tries within ten

@@ -32,6 +32,8 @@ newline='
 # hold a secret, so this comes before the first program is started: none gets any of it.
 from_app=no
 instance=
+# yes for a trial the user asked for in the app: marked as one, and not remembered.
+testing=no
 # A variable that came with the environment would go on to every program.
 unset given line value name url folder secret secret_file secret_keychain
 if [ -n "${MEETING_TRANSCRIBER_HOOK_SETTINGS_FD+set}" ]; then
@@ -119,10 +121,18 @@ read_settings() {
         fi
         case $from_app:$name in
         yes:instance) set_instance "$value" ;;
+        yes:test) testing=$(yes_or_no "$value") ;;
         *) setting "$name" "$value" ;;
         esac
     done
     [ "$from_app" = no ] || [ -n "$instance" ] || fail "the app handed over no instance"
+}
+
+# For an event this hook does nothing with. In a trial that must not look like a success.
+ignore_event() {
+    if [ "$from_app" = yes ]; then read_settings; fi
+    [ "$testing" = no ] || fail "a test needs an event this hook is made for"
+    exit 0
 }
 
 # The app can have the same hook several times. Each remembers for itself what it has done.
@@ -196,11 +206,6 @@ connect_limit=10
 stall_limit=30
 time_limit=570
 
-case $event in
-notes.finished | recording.finished) ;;
-*) exit 0 ;;
-esac
-
 url=
 secret=
 secret_file=
@@ -223,6 +228,10 @@ setting() {
     *) unknown_setting ;;
     esac
 }
+case $event in
+notes.finished | recording.finished) ;;
+*) ignore_event ;;
+esac
 read_settings
 
 # https, or http to this Mac.
@@ -250,8 +259,18 @@ if [ "$protocol" = http ]; then
     esac
 fi
 
-lock_run
-if is_done sent; then exit 0; fi
+if [ "$testing" = yes ]; then
+    # Somebody is waiting for the answer: one try, and none of the texts.
+    waits=
+    time_limit=25
+    # A receiver that has seen the ids of a trial must still take the real ones.
+    event_id=test-$event_id-$begun-$$
+    send_notes=no
+    send_transcript=no
+else
+    lock_run
+    if is_done sent; then exit 0; fi
+fi
 
 [ -z "$secret" ] || [ -z "$secret_file$secret_keychain" ] || fail "the settings hold more than one secret"
 # The secret stays out of the arguments of every program and out of every file.
@@ -313,14 +332,20 @@ json_copy() {
 }
 
 {
-    printf '{"payload_version":"1","hook_api_version":'
+    printf '{"payload_version":"1",'
+    [ "$testing" = no ] || printf '"test":true,'
+    printf '"hook_api_version":'
     json_field hook_api_version
-    for name in event event_id occurred_at job_id; do
-        printf ',"%s":' "$name"
-        json_field "$name"
-    done
+    printf ',"event":'
+    json_field event
+    printf ',"event_id":'
+    printf '%s\n' "$event_id" | json_text
+    printf ',"occurred_at":'
+    json_field occurred_at
+    printf ',"job_id":'
+    if [ "$testing" = yes ]; then printf '%s\n' "$event_id" | json_text; else json_field job_id; fi
     printf ',"meeting":{"title":'
-    json_field meeting.title
+    if [ "$testing" = yes ]; then printf '"Test from Meeting Transcriber"'; else json_field meeting.title; fi
     printf '},"capture":'
     if [ -n "$(field capture.started_at)" ]; then
         printf '{"started_at":'
@@ -381,7 +406,7 @@ for wait in $waits last; do
     took=${took%%.*}
     case $error:$status in
     0:2??)
-        remember sent
+        [ "$testing" = yes ] || remember sent
         exit 0
         ;;
     # Busy, or an error of the server: worth another try.
@@ -396,4 +421,5 @@ for wait in $waits last; do
     [ "$left" -gt 0 ] || break
     sleep "$wait" 9>&-
 done
+[ "$testing" = no ] || fail "not delivered: $reason"
 fail "not delivered after several tries, the last one: $reason"
