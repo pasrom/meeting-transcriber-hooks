@@ -3,6 +3,7 @@
 # How the app starts a hook that comes with it: settings on descriptor 3.
 
 instance=0B5E7C1A-3D7F-4E0B-9C55-7A1D2F3E4B60
+webhook=$repo/webhook/webhook.sh
 app_hooks='copy-notes obsidian webhook'
 
 # built_in HOOK LINE...: hands over the usual settings of a hook, and these lines.
@@ -171,15 +172,41 @@ watched() {
 }
 
 test_no_other_program_gets_the_settings() {
-    built_in webhook 'secret_keychain = CANARY-SECRET'
-    watched "$program"
-    # The name of an entry that is not there: a word that is only in the settings.
-    sed -e "s|/usr/bin/security|/usr/bin/false|" "$program" >"$box/no-keychain.sh"
-    chmod 700 "$box/no-keychain.sh"
-    fails "$box/no-keychain.sh" 'the Keychain has no entry'
-    grep -q mktemp "$box/started" && grep -q plutil "$box/started" || die "the watching tools were not used"
+    serve 200
+    hand_over "url = $address/CANARY-ADDRESS" "instance = $instance" 'secret = CANARY-SECRET'
+    watched "$repo/webhook/webhook.sh"
+    works "$program"
+    header 'Authorization: Bearer CANARY-SECRET'
+    for tool in mktemp cat plutil curl shasum date; do
+        grep -qx "$tool" "$box/started" || die "$tool was not watched"
+    done
     if [ -e "$box/leaks" ]; then
         sort -u "$box/leaks"
         die "a program got something"
     fi
+}
+
+test_webhook_takes_a_secret_from_the_app_as_it_is() {
+    serve 200
+    # shellcheck disable=SC2016 # nothing in it is meant to expand
+    hand_over "url = $address" "instance = $instance" 'secret = a "b" \ $(id) = # c'
+    works "$webhook"
+    # shellcheck disable=SC2016
+    header 'Authorization: Bearer a "b" \ $(id) = # c'
+}
+
+test_webhook_refuses_an_unusable_secret_from_the_app() {
+    serve 200
+    # Without the secret it could still be accepted, from anybody.
+    for empty in 'secret =' 'secret =   '; do
+        hand_over "url = $address" "instance = $instance" "$empty"
+        fails "$webhook" 'the secret is empty'
+    done
+    hand_over "url = $address" "instance = $instance" "$(printf 'secret = CANARY\033x')"
+    fails "$webhook" 'without control characters'
+    for other in secret_file secret_keychain; do
+        hand_over "url = $address" "instance = $instance" 'secret = CANARY' "$other = CANARY"
+        fails "$webhook" 'more than one secret'
+    done
+    requests 0
 }
