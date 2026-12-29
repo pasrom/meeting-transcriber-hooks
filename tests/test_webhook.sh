@@ -519,6 +519,23 @@ test_webhook_refuses_the_sample_settings() {
     fails "$webhook" 'url in the settings has to start with https://'
 }
 
+# The steps of the main README, done twice with this hook. Both tries have to arrive,
+# without a word about removing what the hook remembers of real meetings.
+test_webhook_can_be_tried_again_as_the_readme_says() {
+    serve 200
+    config webhook "url = $address"
+    mkdir "$user/MeetingHooks"
+    install -m 755 "$webhook" "$user/MeetingHooks/"
+    sed -n '/^sample=/,/^```/p' "$repo/README.md" | sed -e '$d' -e 's/copy-notes\.sh/webhook.sh/' >"$box/try.sh"
+    grep -q 'MeetingHooks/webhook\.sh' "$box/try.sh" || die "no steps in the README"
+    for try in 1 2; do
+        (cd "$repo" && env -i HOME="$user" TMPDIR="$box/tmp" PATH="$PATH" /bin/sh "$box/try.sh") >"$box/said"
+        grep -qx worked "$box/said" || die "try $try did not work"
+        requests "$try"
+    done
+    if cmp -s "$web/1.head" "$web/2.head"; then die "the same event_id twice"; fi
+}
+
 test_webhook_ignores_a_curlrc() {
     serve 200
     printf 'header = "X-From-Curlrc: 1"\n' >"$user/.curlrc"

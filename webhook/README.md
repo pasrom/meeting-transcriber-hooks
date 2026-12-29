@@ -69,8 +69,8 @@ Then write your address, starting with `https://`, in the place of `REPLACE-ME`.
 then the hook refuses to run and sends nothing.
 [Try it](../README.md#try-it-without-a-meeting) without the secret first. When the
 request arrives where it should, add the secret and take away the `# ` in front of
-`secret_keychain`.
-For another try, let the hook [forget the event](../README.md#when-something-goes-wrong).
+`secret_keychain`. Every try has an `event_id` of its own that starts with `test-`, so you
+can repeat it, and the receiver can tell it from a meeting.
 
 | Name | Meaning |
 |---|---|
