@@ -83,7 +83,7 @@ can repeat it, and the receiver can tell it from a meeting.
 | `notes` | `yes` sends the text of the notes, **with the full transcript in it** unless **Include full transcript** is off in the app. `no` if left out |
 | `transcript` | `yes` sends the text of the separate transcript. `no` if left out |
 
-A secret is optional, and it is never in the settings themselves. This puts one into
+A secret is optional, and it is never in the file with the settings. This puts one into
 the Keychain and asks for it, so it does not end up in the history of your shell:
 
 ```sh

@@ -202,6 +202,7 @@ notes.finished | recording.finished) ;;
 esac
 
 url=
+secret=
 secret_file=
 secret_keychain=
 send_notes=no
@@ -209,6 +210,12 @@ send_transcript=no
 setting() {
     case $1 in
     url) url=$2 ;;
+    secret)
+        # Never in a file with settings.
+        [ "$from_app" = yes ] || unknown_setting
+        [ -n "$2" ] || fail "the secret is empty"
+        secret=$2
+        ;;
     secret_file) secret_file=$2 ;;
     secret_keychain) secret_keychain=$2 ;;
     notes) send_notes=$(yes_or_no "$2") ;;
@@ -246,10 +253,10 @@ fi
 lock_run
 if is_done sent; then exit 0; fi
 
+[ -z "$secret" ] || [ -z "$secret_file$secret_keychain" ] || fail "the settings hold more than one secret"
 # The secret stays out of the arguments of every program and out of every file.
 [ -z "$secret_file" ] || [ -z "$secret_keychain" ] ||
     fail "the settings name secret_file and secret_keychain: one of them, not both"
-secret=
 if [ -n "$secret_file" ]; then
     # shellcheck disable=SC2088 # the ~ is text from the settings
     case $secret_file in

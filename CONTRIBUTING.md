@@ -24,8 +24,8 @@ If it does not allow something, do not work around it: open an issue there.
 - Never overwrite a file, and never write through a link.
 - `umask 077` before the first file.
 - No title, file name or text of a meeting in an error message.
-- Secrets come from a file with mode 600 or the Keychain. They are never in the script,
-  in the settings, in arguments or in a message.
+- Secrets come from a file with mode 600, the Keychain or, for a built-in hook, the app.
+  They are never in the script, in the file with the settings, in arguments or in a message.
 - Nothing downloads or updates itself, and nothing is sent that the README does not
   name.
 

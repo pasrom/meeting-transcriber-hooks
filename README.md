@@ -131,6 +131,8 @@ not do it for programs you add yourself.
   `~/.local/state/meeting-transcriber-hooks/<hook>-<instance>/`, apart from a hook you have
   installed yourself. What is remembered belongs to one destination: with another folder or
   address, the app has to give another `instance`.
+- `webhook` also takes `secret`, the secret itself, without quotes around it. For none, the
+  line is left out: an empty one fails. A file with settings cannot hold it.
 
 ## When something goes wrong
 
