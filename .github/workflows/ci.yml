@@ -22,7 +22,9 @@ jobs:
           persist-credentials: false
       # Part of the runner image.
       - run: shellcheck --version
-      - run: shellcheck -x ./*/*.sh
+      # The version there still flags `a && b || fail`, which is meant here: fail
+      # ends the hook, and is to run when either check is false. Newer ones do not.
+      - run: shellcheck -x -e SC2015 ./*/*.sh
 
   test:
     strategy:
