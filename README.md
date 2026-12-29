@@ -133,6 +133,10 @@ not do it for programs you add yourself.
   address, the app has to give another `instance`.
 - `webhook` also takes `secret`, the secret itself, without quotes around it. For none, the
   line is left out: an empty one fails. A file with settings cannot hold it.
+- `test = yes` makes it a trial, which is not remembered and waits for no other run.
+  `webhook` sends the event it gets once, marked as [its README](webhook/#what-is-sent)
+  says. The others write a new file, `Meeting Transcriber test [<date and time>].md`. With
+  an event the hook does nothing for, a trial fails.
 
 ## When something goes wrong
 
@@ -143,7 +147,8 @@ are now, so a setting you have changed also applies to older meetings.
 
 The app can send the same event twice, so each hook remembers what it has done, as
 small files in `~/.local/state/meeting-transcriber-hooks/<hook>/`, without a title or a
-file name in them. Only one run of a hook works at a time, and others wait for it.
+file name in them. Only one run of a hook works at a time, and others wait for it. For a
+built-in hook, both are true of each `instance`, and neither of a trial.
 
 **Removing that folder makes the hook forget every meeting, not only the last one.** If
 the app then sends an old event again, the hook does its work a second time: `webhook`

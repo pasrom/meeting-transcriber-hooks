@@ -210,3 +210,135 @@ test_webhook_refuses_an_unusable_secret_from_the_app() {
     done
     requests 0
 }
+
+# A trial that finds the file of an earlier one, and writes nothing, would prove nothing.
+test_a_trial_writes_a_file_of_its_own_each_time() {
+    for hook in copy-notes obsidian; do
+        dest=$user/dest-$hook
+        mkdir "$dest"
+        built_in "$hook" 'test = yes'
+        works "$program"
+        works "$program"
+        holds 2
+        for file in "$dest"/*; do
+            printf '%s\n' "${file##*/}" |
+                grep -Eqx 'Meeting Transcriber test \[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}\.[0-9]{2}\.[0-9]{2}\]( 2)?\.md' ||
+                die "$hook: another name"
+            grep -q 'This is a test' "$file" || die "$hook: does not say what it is"
+        done
+        if grep -rq CANARY "$dest"; then die "$hook: a trial holds text of a meeting"; fi
+        [ ! -e "$user/.local" ] || die "$hook: a trial was remembered"
+        # And the event still counts as new.
+        built_in "$hook" 'test = no'
+        works "$program"
+        holds 3
+        mv "$user/.local" "$box/state-$hook"
+    done
+}
+
+# Notes with the name and the text of a trial would count as copied already.
+test_no_meeting_gets_the_name_of_a_trial() {
+    for hook in copy-notes obsidian; do
+        dest=$user/dest-$hook
+        mkdir "$dest"
+        built_in "$hook" 'test = yes'
+        works "$program"
+        file=$(ls "$dest")
+        use notes.finished
+        title "\"${file%.md}\""
+        swap 20260115_1100_weekly_planning_6f9619ff "${file%.md}"
+        notes "$(cat "$dest/$file")"
+        built_in "$hook"
+        works "$program"
+        holds 2
+        [ "$(find "$dest" -name '*test \[*' | wc -l)" -eq 1 ] || die "$hook: a meeting has the name of a trial"
+        mv "$user/.local" "$box/state-$hook"
+    done
+}
+
+# "It worked" would be wrong, as nothing was written or sent.
+test_a_trial_with_an_event_the_hook_ignores_fails() {
+    for hook in $app_hooks; do
+        case $hook in
+        webhook) use notes.finished && swap '"event":"notes.finished"' '"event":"transcript.finished"' ;;
+        *) use recording.finished ;;
+        esac
+        built_in "$hook" 'test = yes'
+        fails "$program" 'a test needs an event this hook is made for'
+        built_in "$hook"
+        works "$program"
+        did_nothing
+    done
+}
+
+test_a_trial_fails_where_the_hook_cannot_write() {
+    for hook in copy-notes obsidian; do
+        built_in "$hook" 'test = yes'
+        chmod 500 "$dest"
+        fails "$program" 'cannot write into the folder'
+        chmod 700 "$dest"
+    done
+}
+
+test_webhook_marks_a_trial_and_sends_no_text() {
+    serve 200
+    title '"CANARY-TITLE"'
+    hand_over "url = $address" "instance = $instance" 'secret = word' 'notes = yes' 'transcript = yes' 'test = yes'
+    works "$webhook"
+    works "$webhook"
+    requests 2
+    header 'Authorization: Bearer word'
+    body 'b["test"] is True and b["meeting"] == {"title": "Test from Meeting Transcriber"}'
+    body 'b["notes"] is None and b["transcript"] is None and "CANARY" not in text'
+    [ ! -e "$user/.local" ] || die "a trial was remembered"
+    # The same event as a real one still goes out, without the mark.
+    hand_over "url = $address" "instance = $instance" 'test = no'
+    works "$webhook"
+    requests 3
+    if grep -q '"test"' "$web/3.body"; then die "a real meeting is marked as a test"; fi
+    # A receiver that knows a key takes the request for one it has.
+    for number in 1 2 3; do tr -d '\r' <"$web/$number.head" | grep -i '^idempotency-key: '; done >"$box/keys"
+    cat "$box/keys"
+    [ "$(sort -u "$box/keys" | wc -l)" -eq 3 ] || die "two requests with the same key"
+    [ "$(grep -c ': test-' "$box/keys")" -eq 2 ] || die "a key does not say that it is a test"
+    body 'b["event_id"].startswith("test-")'
+    # Nor may one that goes by the job.
+    body 'b["job_id"].startswith("test-")'
+}
+
+test_webhook_tries_a_trial_once() {
+    serve 503
+    hand_over "url = $address" "instance = $instance" 'test = yes'
+    began=$(date +%s)
+    fails "$webhook" 'not delivered: the server answered HTTP 503'
+    requests 1
+    took_at_most 5
+}
+
+# The person who asked for it is waiting.
+test_webhook_ends_a_trial_soon() {
+    serve hang
+    limit=$(sed -n 's/^    time_limit=\([0-9]*\)$/\1/p' "$webhook")
+    [ "$limit" -le 25 ] || die "somebody waits too long"
+    sed 's/^    time_limit=.*/    time_limit=3/' "$webhook" >"$box/short.sh"
+    chmod 700 "$box/short.sh"
+    hand_over "url = $address" "instance = $instance" 'test = yes'
+    began=$(date +%s)
+    fails "$box/short.sh" 'not delivered: curl error 28'
+    requests 1
+    took_at_most 10
+}
+
+test_webhook_does_not_let_a_trial_wait_for_a_delivery() {
+    serve 200
+    state=$user/.local/state/meeting-transcriber-hooks/webhook-$instance
+    mkdir -p "$state"
+    /usr/bin/perl -e 'open(L, ">", $ARGV[0]); flock(L, 2); open(R, ">", $ARGV[1]); sleep 5; open(R, ">", $ARGV[2])' \
+        "$state/lock" "$box/locked" "$box/unlocked" &
+    holder=$!
+    until [ -e "$box/locked" ]; do sleep 0.1; done
+    hand_over "url = $address" "instance = $instance" 'test = yes'
+    works "$webhook"
+    [ ! -e "$box/unlocked" ] || die "the trial waited"
+    kill "$holder"
+}
