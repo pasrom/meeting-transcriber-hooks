@@ -179,6 +179,8 @@ discard() {
 # opened has to be a file. Ended half way, it leaves nothing. Not [ -f /dev/fd/3 ],
 # which is wrong now and then on a busy Mac.
 create() (
+    # A program that hangs in the write can outlive a killed run, and must not keep its lock.
+    exec 9>&-
     set -C
     exec 3>"$2" || exit 1
     trap 'discard "$2"; exit 1' HUP INT TERM
@@ -201,7 +203,7 @@ is_free() { [ ! -e "$target" ] && [ ! -L "$target" ]; }
 
 # is_copy_of FROM: a file with the same content is this one, from a run that ended before
 # it could note that.
-is_copy_of() { [ -f "$target" ] && [ ! -L "$target" ] && cmp -s "$1" "$target"; }
+is_copy_of() { [ -f "$target" ] && [ ! -L "$target" ] && cmp -s "$1" "$target" 9>&-; }
 
 # save FROM NAME ENDING: puts a file into the folder. What is there stays as it is, and
 # the new file gets the next free number, beginning with $suffix.

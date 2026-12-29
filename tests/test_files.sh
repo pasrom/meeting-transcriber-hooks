@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# shellcheck disable=SC2154,SC2034 # set by run.sh and lib.sh, or read there
+# shellcheck disable=SC2154,SC2034,SC2016 # set by run.sh and lib.sh, or read there; no $ in quotes is meant to expand
 # What the hooks that write files have to fulfil.
 
 file_hooks='copy-notes obsidian'
@@ -327,4 +327,38 @@ test_hostile_titles_and_names_give_one_plain_file_each() {
         [ "$(find "$box/run" -type f | wc -l)" -eq 2 ] || die "$hook: wrote into the working folder"
     done
     [ "$(find "$box" -name '*.md' | wc -l)" -eq "$((2 * count + 1))" ] || die "a file elsewhere"
+}
+
+# A disk that hangs can keep a program of a killed run for a long time, at the comparison
+# with a file that is there or at the write.
+test_a_killed_run_that_hangs_at_the_destination_leaves_no_lock() {
+    printf '#!/bin/sh\nsleep 20\n' >"$box/hangs"
+    chmod 700 "$box/hangs"
+    for hook in $file_hooks; do
+        for place in 'cmp -s' 'cat "$1" >&3'; do
+            prepare "$hook"
+            [ "$place" != 'cmp -s' ] || printf 'theirs\n' >"$dest/$first.md"
+            found=$place with="$box/hangs ${place#* }" awk '
+                i = index($0, ENVIRON["found"]) {
+                    $0 = substr($0, 1, i - 1) ENVIRON["with"] substr($0, i + length(ENVIRON["found"]))
+                }
+                { print }' "$program" >"$box/hangs.sh"
+            chmod 700 "$box/hangs.sh"
+            if cmp -s "$program" "$box/hangs.sh"; then die "nothing was replaced"; fi
+            (
+                side=-second
+                start "$box/hangs.sh"
+            ) &
+            other=$!
+            sleep 2
+            kill -KILL "$other"
+            wait "$other" || true
+            began=$(date +%s)
+            works "$program"
+            [ "$(($(date +%s) - began))" -le 8 ] || die "$hook: waited for the killed run at $place"
+            round=$((${round:-0} + 1))
+            mv "$dest" "$box/seen.$round"
+            mv "$user/.local" "$box/state.$round"
+        done
+    done
 }
