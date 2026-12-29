@@ -57,3 +57,6 @@ If one of them has the same name, it stays as it is and the new note gets a numb
 - The files are created with mode 600, readable only for you. Access rules of the folder
   still apply: an access control list or a network drive can let others read them.
 - A file that is there is never overwritten. The new one gets a number.
+- A file with the same name and the same content counts as already copied. There is no
+  second one with a number.
+  Two untitled meetings of one day with the same notes therefore give one file.
