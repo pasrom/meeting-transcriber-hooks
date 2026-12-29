@@ -75,7 +75,8 @@ To update, read what changed and copy the file again. The settings stay.
 ## Try it without a meeting
 
 This does what the app does: it starts the hook in a folder with copies of the files and
-gives it an event. Start it in the folder from step 1, after writing the settings.
+gives it an event. Start it in the folder from step 1, after writing the settings. Every
+try gets an `event_id` of its own, so you can repeat it as often as you like.
 
 ```sh
 sample=$PWD/tests/samples/notes.finished.json
@@ -83,13 +84,14 @@ cd "$(mktemp -d)"
 mkdir input
 echo '# Notes' > input/notes.md
 echo 'Speaker A: Hello' > input/transcript.txt
-~/MeetingHooks/copy-notes.sh < "$sample" && echo worked
+sed "s/\"event_id\":\"[^\"]*\"/\"event_id\":\"test-$(uuidgen)\"/" "$sample" > event.json
+~/MeetingHooks/copy-notes.sh < event.json && echo worked
 ```
 
 The hook then does its work for a meeting called "Weekly planning"; `webhook` really
-sends it to the address in its settings. A second try does nothing, because the hook remembers the event, see
-[below](#when-something-goes-wrong). Your terminal can have permissions a hook does not
-have, so this does not show whether macOS lets the hook write into a folder it protects.
+sends it to the address in its settings. Your terminal can have permissions a hook does
+not have, so this does not show whether macOS lets the hook write into a folder it
+protects.
 
 ## Settings
 
@@ -116,8 +118,13 @@ titles, file names or text from a meeting. *Run Again* uses the settings and fil
 are now, so a setting you have changed also applies to older meetings.
 
 The app can send the same event twice, so each hook remembers what it has done, as
-empty files in `~/.local/state/meeting-transcriber-hooks/<hook>/`. Remove that folder
-to make it forget. Only one run of a hook works at a time, and others wait for it.
+empty files in `~/.local/state/meeting-transcriber-hooks/<hook>/`. Only one run of a hook
+works at a time, and others wait for it.
+
+**Removing that folder makes the hook forget every meeting, not only the last one.** If
+the app then sends an old event again, the hook does its work a second time: `webhook`
+sends the meeting again, and the others can make a second file. You do not need it to try
+a hook, and never do it while one is running.
 
 A hook can also miss an event, for example when the app crashes. See
 [Duplicates and missed events](https://github.com/pasrom/meeting-transcriber/blob/main/docs/hooks.md#duplicates-and-missed-events).
