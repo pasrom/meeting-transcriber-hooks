@@ -330,14 +330,16 @@ test_hostile_titles_and_names_give_one_plain_file_each() {
 }
 
 # A disk that hangs can keep a program of a killed run for a long time, at the comparison
-# with a file that is there or at the write.
+# with a file that is there, at the write or at the question what kind of disk it is.
 test_a_killed_run_that_hangs_at_the_destination_leaves_no_lock() {
     printf '#!/bin/sh\nsleep 20\n' >"$box/hangs"
     chmod 700 "$box/hangs"
     for hook in $file_hooks; do
-        for place in 'cmp -s' 'cat "$1" >&3'; do
+        for place in 'cmp -s' 'cat "$1" >&3' 'df -P'; do
             prepare "$hook"
             [ "$place" != 'cmp -s' ] || printf 'theirs\n' >"$dest/$first.md"
+            # df is asked after a write that failed.
+            [ "$place" != 'df -P' ] || chmod 500 "$dest"
             found=$place with="$box/hangs ${place#* }" awk '
                 i = index($0, ENVIRON["found"]) {
                     $0 = substr($0, 1, i - 1) ENVIRON["with"] substr($0, i + length(ENVIRON["found"]))
@@ -353,6 +355,7 @@ test_a_killed_run_that_hangs_at_the_destination_leaves_no_lock() {
             sleep 2
             kill -KILL "$other"
             wait "$other" || true
+            chmod 700 "$dest"
             began=$(date +%s)
             works "$program"
             [ "$(($(date +%s) - began))" -le 8 ] || die "$hook: waited for the killed run at $place"
@@ -360,5 +363,32 @@ test_a_killed_run_that_hangs_at_the_destination_leaves_no_lock() {
             mv "$dest" "$box/seen.$round"
             mv "$user/.local" "$box/state.$round"
         done
+    done
+}
+
+# with_df TEXT: a copy of the hook in $program for which df says that the folder is on TEXT.
+with_df() {
+    printf '#!/bin/sh\necho "Filesystem 512-blocks Used Available Capacity Mounted on"\necho "%s 8 4 4 50%% /x"\n' \
+        "$1" >"$box/df"
+    chmod 700 "$box/df"
+    sed "s|df -P|$box/df -P|" "$repo/$hook/$hook.sh" >"$box/with-df.sh"
+    chmod 700 "$box/with-df.sh"
+    program=$box/with-df.sh
+    if cmp -s "$repo/$hook/$hook.sh" "$program"; then die "nothing was replaced"; fi
+}
+
+test_a_network_volume_that_refuses_is_named() {
+    for hook in $file_hooks; do
+        prepare "$hook"
+        chmod 500 "$dest"
+        for source in //me@server.local/share server.local:/share https://server.local/dav/; do
+            with_df "$source"
+            fails "$program" 'cannot write into the folder: it is on a network volume'
+            if grep -q 'server\.local' "$box/err"; then die "$hook: names the server"; fi
+        done
+        with_df /dev/disk3s5
+        fails "$program" 'is the disk full'
+        # The real df, for a folder on this Mac.
+        fails "$repo/$hook/$hook.sh" 'is the disk full'
     done
 }

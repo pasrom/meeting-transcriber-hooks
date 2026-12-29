@@ -205,6 +205,15 @@ is_free() { [ ! -e "$target" ] && [ ! -L "$target" ]; }
 # it could note that.
 is_copy_of() { [ -f "$target" ] && [ ! -L "$target" ] && cmp -s "$1" "$target" 9>&-; }
 
+# macOS can keep a hook out of a network volume without asking anybody. The hook then sees
+# the folder and can make nothing in it.
+cannot_write() {
+    case $(exec 9>&- && df -P "$folder" 2>/dev/null | sed -n 2p) in
+    //* | *:/*) fail "cannot write into the folder: it is on a network volume, and macOS or the server may not allow it: choose a folder on this Mac" ;;
+    *) fail "cannot write into the folder: is it yours, is the disk full, or does macOS protect it (Desktop, Documents, Downloads, iCloud Drive)?" ;;
+    esac
+}
+
 # save FROM NAME ENDING: puts a file into the folder. What is there stays as it is, and
 # the new file gets the next free number, beginning with $suffix.
 save() {
@@ -215,8 +224,7 @@ save() {
         elif is_free; then
             if create "$1" "$target"; then return 0; fi
             # Somebody else was faster when there is a file now.
-            [ -e "$target" ] || [ -L "$target" ] ||
-                fail "cannot write into the folder: is it yours, is the disk full, or does macOS protect it (Desktop, Documents, Downloads, iCloud Drive)?"
+            [ -e "$target" ] || [ -L "$target" ] || cannot_write
         fi
         suffix=$((suffix + 1))
     done
