@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# shellcheck disable=SC2154 # box and tests are set by run.sh, zone, side and proxy by a test
+# shellcheck disable=SC2154,SC2034 # box and tests are set by run.sh, zone, side and proxy by a test, or used there
 # Helpers of the tests. $box is the folder of the running test.
 
 die() {
@@ -73,6 +73,21 @@ config() {
     printf '%s\n' "$@" >"$configs/$config_hook.conf"
 }
 
+# setup HOOK: the least settings a hook works with, and $program.
+setup() {
+    program=$repo/$1/$1.sh
+    case $1 in
+    webhook) config webhook 'url = http://127.0.0.1:9/' ;;
+    *) config "$1" "folder = $dest" ;;
+    esac
+}
+
+# Nothing was written, sent or remembered.
+did_nothing() {
+    holds 0
+    [ ! -e "$user/.local" ] || die "the event was remembered"
+}
+
 # start PROGRAM: becomes the hook, started as the app does it. A test can set $zone, a
 # time zone, which the app leaves to the settings of the Mac, and $side, to keep a second
 # run at the same time apart. $proxy sets a proxy, which the app does not.
@@ -115,3 +130,50 @@ holds() {
 }
 
 same() { cmp "$1" "$2" || die "not the same content"; }
+
+# serve ANSWER...: starts the server of the tests and leaves its address in $address.
+serve() {
+    web=$box/web
+    mkdir "$web"
+    /usr/bin/python3 -I "$tests/server.py" "$web" "$@" &
+    server=$!
+    trap 'kill "$server"' EXIT
+    tries=0
+    until [ -s "$web/port" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 300 ] || die "the server did not start"
+        sleep 0.1
+    done
+    address=http://127.0.0.1:$(cat "$web/port")
+}
+
+# requests N: so many requests arrived.
+requests() {
+    [ "$(find "$web" -name '*.head' | wc -l)" -eq "$1" ] || die "expected $1 requests"
+}
+
+# header LINE: the first request has this header.
+header() {
+    tr -d '\r' <"$web/1.head" | grep -qixF -- "$1" || {
+        cat "$web/1.head"
+        die "no header $1"
+    }
+}
+
+# body FIRST PYTHON: a condition on the body of the first request, as b.
+body() {
+    /usr/bin/python3 -I - "$web/1.body" "$1" <<'EOF'
+import json, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+b = json.loads(text)
+if not eval(sys.argv[2]):
+    sys.exit(f"not so: {sys.argv[2]}\n{text}")
+EOF
+}
+
+# took_at_most SECONDS: since $began.
+took_at_most() {
+    took=$(($(date +%s) - began))
+    printf 'took %s seconds\n' "$took"
+    [ "$took" -le "$1" ] || die "expected at most $1 seconds"
+}

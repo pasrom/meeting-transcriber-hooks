@@ -3,22 +3,6 @@
 
 webhook=$repo/webhook/webhook.sh
 
-# serve ANSWER...: starts the server of the tests and leaves its address in $address.
-serve() {
-    web=$box/web
-    mkdir "$web"
-    /usr/bin/python3 -I "$tests/server.py" "$web" "$@" &
-    server=$!
-    trap 'kill "$server"' EXIT
-    tries=0
-    until [ -s "$web/port" ]; do
-        tries=$((tries + 1))
-        [ "$tries" -le 300 ] || die "the server did not start"
-        sleep 0.1
-    done
-    address=http://127.0.0.1:$(cat "$web/port")
-}
-
 # serve_proxy ANSWER: a second server, in $proxy, for what goes to a proxy.
 serve_proxy() {
     mkdir "$box/proxy"
@@ -31,30 +15,6 @@ serve_proxy() {
         sleep 0.1
     done
     proxy=http://127.0.0.1:$(cat "$box/proxy/port")
-}
-
-# requests N: so many requests arrived.
-requests() {
-    [ "$(find "$web" -name '*.head' | wc -l)" -eq "$1" ] || die "expected $1 requests"
-}
-
-# header LINE: the first request has this header.
-header() {
-    tr -d '\r' <"$web/1.head" | grep -qixF -- "$1" || {
-        cat "$web/1.head"
-        die "no header $1"
-    }
-}
-
-# body FIRST PYTHON: a condition on the body of the first request, as b.
-body() {
-    /usr/bin/python3 -I - "$web/1.body" "$1" <<'EOF'
-import json, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-b = json.loads(text)
-if not eval(sys.argv[2]):
-    sys.exit(f"not so: {sys.argv[2]}\n{text}")
-EOF
 }
 
 # hurried: the hook with its waits cut to nothing, in $program.
@@ -239,13 +199,6 @@ limits() {
         die "the limits were not replaced"
     program=$box/limits.sh
     chmod 700 "$program"
-}
-
-# took_at_most SECONDS: since $began.
-took_at_most() {
-    took=$(($(date +%s) - began))
-    printf 'took %s seconds\n' "$took"
-    [ "$took" -le "$1" ] || die "expected at most $1 seconds"
 }
 
 test_webhook_tries_again_when_nothing_moves() {
