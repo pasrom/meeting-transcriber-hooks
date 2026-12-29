@@ -116,6 +116,22 @@ Why a file: the app starts a hook without arguments and with a fixed environment
 the script itself has to stay as it is, so that you can compare and replace it. The
 file is read as text and never run.
 
+## How the app starts a built-in hook
+
+This describes what the app and these scripts agree on, for people who read the scripts.
+**It is not a promise to anybody else**: it can change with any version, and the app does
+not do it for programs you add yourself.
+
+- The environment has `MEETING_TRANSCRIBER_HOOK_SETTINGS_FD=3`, and the settings are on
+  descriptor 3, in the form shown above. The file in `~/.config` is then not read, not even
+  when nothing arrives: the hook fails.
+- The hook reads them before it starts any other program, closes the descriptor and removes
+  the variable.
+- One more name is needed there: `instance`, a UUID. The hook remembers what it has done in
+  `~/.local/state/meeting-transcriber-hooks/<hook>-<instance>/`, apart from a hook you have
+  installed yourself. What is remembered belongs to one destination: with another folder or
+  address, the app has to give another `instance`.
+
 ## When something goes wrong
 
 The app shows failed runs under **Settings → Integrations → Hooks**, with the hook's

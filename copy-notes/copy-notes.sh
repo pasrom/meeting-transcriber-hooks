@@ -17,6 +17,34 @@ fail() {
     exit 1
 }
 
+# read_text: puts standard input into $given. By the shell alone, without another program.
+read_text() {
+    given=
+    while IFS= read -r line || [ -n "$line" ]; do
+        given=$given$line$newline
+    done
+}
+newline='
+'
+
+# The app has settings of its own for a hook that comes with it, and hands them over on
+# descriptor 3. It says so with a variable, as an open descriptor alone means nothing. They can
+# hold a secret, so this comes before the first program is started: none gets any of it.
+from_app=no
+instance=
+# A variable that came with the environment would go on to every program.
+unset given line value name url folder secret secret_file secret_keychain
+if [ -n "${MEETING_TRANSCRIBER_HOOK_SETTINGS_FD+set}" ]; then
+    from_app=yes
+    [ "$MEETING_TRANSCRIBER_HOOK_SETTINGS_FD" = 3 ] ||
+        fail "the app hands over settings in a way this hook does not know"
+    unset MEETING_TRANSCRIBER_HOOK_SETTINGS_FD
+    given=
+    { read_text <&3; } 2>/dev/null || :
+    [ -n "$given" ] || fail "the app handed over no settings"
+    exec 3<&-
+fi
+
 work=$(mktemp -d "${TMPDIR:-/tmp}/$hook.XXXXXXXX") || fail "cannot make a temporary folder"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -58,14 +86,20 @@ private() {
 hint='a comment needs a line of its own'
 
 # Reads lines like "name = value" and gives each to setting(), which every hook has.
-# The file is data: nothing in it is run.
+# They are data: nothing in them is run. They come from the app or from a file, never both.
 read_settings() {
-    settings=$HOME/.config/meeting-transcriber-hooks/$hook.conf
-    private "$settings" "the settings file $settings"
+    if [ "$from_app" = no ]; then
+        settings=$HOME/.config/meeting-transcriber-hooks/$hook.conf
+        private "$settings" "the settings file $settings"
+        read_text <"$settings"
+    fi
     number=0
-    while IFS= read -r line || [ -n "$line" ]; do
+    seen='='
+    # Not from a here-document, which this shell puts into a file.
+    while [ -n "$given" ]; do
+        line=$(trim "${given%%"$newline"*}")
+        given=${given#*"$newline"}
         number=$((number + 1))
-        line=$(trim "$line")
         case $line in
         '' | '#'*) continue ;;
         "$(printf '\357\273\277')"*)
@@ -77,8 +111,27 @@ read_settings() {
         case $value in
         \"*\" | \'*\') fail "line $number of the settings has quotes around the value: leave them out" ;;
         esac
-        setting "$(trim "${line%%=*}")" "$value"
-    done <"$settings"
+        name=$(trim "${line%%=*}")
+        if [ "$from_app" = yes ]; then
+            # A second address would get the secret of the first.
+            case $seen in *"=$name="*) fail "line $number of the settings has a name that was there before" ;; esac
+            seen="$seen$name="
+        fi
+        case $from_app:$name in
+        yes:instance) set_instance "$value" ;;
+        *) setting "$name" "$value" ;;
+        esac
+    done
+    [ "$from_app" = no ] || [ -n "$instance" ] || fail "the app handed over no instance"
+}
+
+# The app can have the same hook several times. Each remembers for itself what it has done.
+set_instance() {
+    case $1 in
+    *[!0-9A-Fa-f-]* | *-*-*-*-*-*) ;;
+    ????????-????-????-????-????????????) instance=$1 && return ;;
+    esac
+    fail "line $number of the settings has no UUID as instance"
 }
 
 unknown_setting() { fail "line $number of the settings has a name this hook does not know"; }
@@ -94,7 +147,7 @@ yes_or_no() {
 # and empty, or with a number in them. The app can send the same event twice.
 done_file() {
     sum=$(printf '%s\n' "$event_id $1" | shasum -a 256)
-    printf '%s\n' "$HOME/.local/state/meeting-transcriber-hooks/$hook/${sum%% *}"
+    printf '%s\n' "$HOME/.local/state/meeting-transcriber-hooks/$hook${instance:+-$instance}/${sum%% *}"
 }
 
 is_done() { [ -f "$(done_file "$1")" ]; }
