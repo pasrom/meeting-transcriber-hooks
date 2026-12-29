@@ -68,7 +68,9 @@ and says so.
 3. Write its settings, as the README of the hook shows.
 4. [Try it](#try-it-without-a-meeting).
 5. In the app: **Settings → Integrations → Hooks → Add Hook…**, select the file in
-   `MeetingHooks`, and turn on the events its README names. Add each hook once.
+   `MeetingHooks`, and turn on the events its README names. Add each hook once, and do not
+   point two hooks at the same folder: in one that macOS protects, such as Documents, a hook
+   may not be able to read what another has written, and each file would be there twice.
 
 To update, read what changed and copy the file again. The settings stay.
 
