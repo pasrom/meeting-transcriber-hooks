@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# shellcheck disable=SC2154,SC2034 # box and tests are set by run.sh, zone, side and proxy by a test, or used there
+# shellcheck disable=SC2154,SC2034 # box and tests are set by run.sh, zone, side, proxy and settings_fd by a test, or used there
 # Helpers of the tests. $box is the folder of the running test.
 
 die() {
@@ -22,6 +22,7 @@ new_box() {
     zone=
     side=
     proxy=
+    settings_fd=3
     use notes.finished
 }
 
@@ -73,6 +74,10 @@ config() {
     printf '%s\n' "$@" >"$configs/$config_hook.conf"
 }
 
+# hand_over LINE...: from now on the hook gets these settings as the app gives them to a
+# hook that comes with it, on descriptor 3 and with a variable that says so ($settings_fd).
+hand_over() { printf '%s\n' "$@" >"$box/handed"; }
+
 # setup HOOK: the least settings a hook works with, and $program.
 setup() {
     program=$repo/$1/$1.sh
@@ -93,7 +98,15 @@ did_nothing() {
 # run at the same time apart. $proxy sets a proxy, which the app does not.
 start() {
     cd "$box/run" || exit 1
-    exec env -i HOME="$user" USER=me LOGNAME=me SHELL=/bin/zsh TMPDIR="$box/tmp$side" \
+    if [ -e "$box/handed" ]; then
+        cp "$box/handed" "$box/handed$side.now"
+        exec 3<"$box/handed$side.now"
+        rm "$box/handed$side.now"
+        handed_as=MEETING_TRANSCRIBER_HOOK_SETTINGS_FD=$settings_fd
+    else
+        handed_as=
+    fi
+    exec env -i ${handed_as:+"$handed_as"} HOME="$user" USER=me LOGNAME=me SHELL=/bin/zsh TMPDIR="$box/tmp$side" \
         LANG=en_US.UTF-8 ${zone:+TZ="$zone"} ${proxy:+http_proxy="$proxy"} ${proxy:+https_proxy="$proxy"} \
         PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
         "$1" <"$event" >"$box/out$side" 2>"$box/err$side"
